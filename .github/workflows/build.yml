@@ -1,0 +1,64 @@
+name: Build plugin
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Sunbird Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-11-20
+          targets: wasm32-unknown-unknown
+          components: rust-src
+
+      - name: Install Binaryen 134.a
+        run: |
+          curl -fsSL https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz -o binaryen.tar.gz
+          mkdir -p .tools/binaryen
+          tar -xzf binaryen.tar.gz -C .tools/binaryen
+          echo "WASM_OPT=$(find "$PWD/.tools/binaryen" -name wasm-opt -type f | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Check out Sunbird packager outside the plugin workspace
+        env:
+          SUNBIRD_REV: 84489321ca2ea32e3fb13b1e03b53d0d4e321c60
+        run: |
+          git init "$RUNNER_TEMP/sunbird"
+          git -C "$RUNNER_TEMP/sunbird" remote add origin https://github.com/sunbird-tools/sunbird.git
+          git -C "$RUNNER_TEMP/sunbird" fetch --depth 1 origin "$SUNBIRD_REV"
+          git -C "$RUNNER_TEMP/sunbird" checkout --detach FETCH_HEAD
+
+      - name: Build WebAssembly component
+        run: |
+          cd "$RUNNER_TEMP/sunbird"
+          cargo run --release -p plugin-pack -- "$GITHUB_WORKSPACE/secret-messages" --out "$GITHUB_WORKSPACE/dist"
+          ls -lh "$GITHUB_WORKSPACE/dist/secret-messages.wasm"
+
+      - name: Test pure model logic
+        working-directory: ${{ runner.temp }}
+        run: cargo +nightly-2026-11-20 test --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" --target x86_64-unknown-linux-gnu -p secret-messages --lib
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: secret-messages-wasm
+          path: dist/secret-messages.wasm
+          if-no-files-found: error
+
+      - name: Attach plugin to tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes --title "Secret Messages $GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" dist/secret-messages.wasm --clobber
