@@ -67,6 +67,7 @@ use crate::model::{
    blob_to_stream,
    decrypt_steg,
    embed_stream_at,
+   escape_markup,
    has_secret,
    seal_secret,
 };
@@ -520,6 +521,14 @@ fn unlock_from_dialog(values: UnlockValues) {
    });
 }
 
+fn reveal_text(plain: &str) -> String {
+   if is_desktop() {
+      format!("# Secret Message\n>>> {}", escape_markup(plain))
+   } else {
+      format!("\u{1F512} {plain}")
+   }
+}
+
 fn next_random() -> u64 {
    seed.with(|cell| {
       let mut state = cell.get();
@@ -594,7 +603,7 @@ impl Plugin for SecretMessages {
          conditional: false,
          children:    Vec::new(),
       })?;
-      let decorator = decorate(reveal, Decoration::MessageEmbed.name(), 0)?;
+      let decorator = decorate(reveal, Decoration::MessageContentMarkup.name(), 0)?;
       held.set(Some(Held {
          _button: button,
          _action: action,
@@ -649,18 +658,11 @@ impl Plugin for SecretMessages {
       }
       let plain = revealed.with_borrow(|map| map.get(&id).cloned())?;
       Some(Rendered {
-         pieces: vec![
-            Piece {
-               text:  "Secret Message".to_owned(),
-               color: None,
-               icons: Vec::new(),
-            },
-            Piece {
-               text:  format!("\n{plain}"),
-               color: None,
-               icons: Vec::new(),
-            },
-         ],
+         pieces: vec![Piece {
+            text:  reveal_text(&plain),
+            color: None,
+            icons: Vec::new(),
+         }],
          tint:   None,
       })
    }

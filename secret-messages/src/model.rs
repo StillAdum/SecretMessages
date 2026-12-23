@@ -425,6 +425,17 @@ pub fn has_secret(content: &str) -> bool {
    total >= min_stream && total.is_multiple_of(4)
 }
 
+pub fn escape_markup(value: &str) -> String {
+   let mut out = String::with_capacity(value.len());
+   for char in value.chars() {
+      if char.is_ascii_punctuation() {
+         out.push('\\');
+      }
+      out.push(char);
+   }
+   out
+}
+
 #[cfg(test)]
 mod tests {
    use super::*;
@@ -602,6 +613,13 @@ mod tests {
       assert_eq!(decrypt_steg(&stream, ""), None);
       assert_eq!(decrypt_steg("", "hunter2"), None);
       assert_eq!(decrypt_steg(&stream, "wrong"), None);
+   }
+
+   #[test]
+   fn escape_markup_escapes_ascii_punctuation() {
+      assert_eq!(escape_markup("a,b!c"), "a\\,b\\!c");
+      assert_eq!(escape_markup("plain"), "plain");
+      assert_eq!(escape_markup("\u{2061}"), "\u{2061}");
    }
 
    #[test]
